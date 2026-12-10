@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Final Report</title>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      overflow-x: hidden;
+    }
+
+    /* Let every D3 chart scale down with its container (viewBox set in main.js). */
+    svg {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    .vis-title {
+      text-align: center;
+      margin: 12px 8px 4px;
+    }
+
+    .visualizations-container {
+      width: fit-content;
+      max-width: 100%;
+      margin: 0 auto 20px;
+      border: 1px solid black;
+    }
+
+    /* Center the charts inside their bordered boxes. */
+    .visualizations-container svg {
+      margin: 0 auto;
+    }
+
+    /* Inside the subsampling row the row itself does the centering. */
+    .subsample-row .visualizations-container {
+      margin-left: 0;
+      margin-right: 0;
+    }
+
+    #choices,
+    #ratio-choices {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      row-gap: 4px;
+      padding: 8px 0;
+    }
+
+    #choices label,
+    #ratio-choices label {
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    #subsampling-grid {
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #subsampling-slider {
+      max-width: 100%;
+    }
+
+    .subsample-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 10px;
+      margin: 0 auto;
+    }
+
+    #heatmapsubsampled-container {
+      position: relative;
+      width: 600px;
+      max-width: 100%;
+    }
+
+    #subsample-processing {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.75);
+    }
+
+    #subsample-processing.visible {
+      display: flex;
+    }
+
+    .processing-spinner {
+      width: 42px;
+      height: 42px;
+      border: 5px solid #ddd;
+      border-top-color: #1b9e77;
+      border-radius: 50%;
+      animation: processing-spin 0.8s linear infinite;
+    }
+
+    @keyframes processing-spin {
+      to { transform: rotate(360deg); }
+    }
+
+    #subsample-button {
+      align-self: center;
+      width: 240px;
+      height: 150px;
+      border: 0;
+      font-size: large;
+      color: white;
+      background: #4a90c2;
+      clip-path: polygon(
+        0 0,
+        70% 0,
+        100% 50%,
+        70% 100%,
+        0 100%,
+        20% 50%
+      );
+      cursor: pointer;
+    }
+
+    /* Medium screens: let the three subsampling panels wrap. */
+    /* Too narrow for grid | button | heatmap side by side: stack them in a
+       column (sized to the widest chart so the button centers under it) and
+       turn the arrow button downward. */
+    @media (max-width: 1500px) {
+      .subsample-row {
+        flex-direction: column;
+        align-items: center;
+        width: fit-content;
+        max-width: 100%;
+        gap: 0;
+      }
+
+      #subsample-button {
+        width: 180px;
+        height: 130px;
+        margin: 0 auto 20px;
+        padding-bottom: 20px;
+        clip-path: polygon(
+          0 0,
+          50% 20%,
+          100% 0,
+          100% 70%,
+          50% 100%,
+          0 70%
+        );
+      }
+    }
+
+    /* Small screens: stack everything and turn the arrow button downward. */
+    @media (max-width: 700px) {
+      body {
+        padding: 8px;
+      }
+
+      .subsample-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .visualizations-container {
+        width: 100%;
+      }
+
+      #heatmapsubsampled-container {
+        width: 100%;
+      }
+
+      #choices,
+      #ratio-choices,
+      #subsampling-grid {
+        margin-left: 8px !important;
+      }
+
+      #subsample-button {
+        width: 160px;
+        height: 120px;
+        font-size: medium;
+      }
+    }
+  </style>
+</head>
+<body>
+  <script type="module" src="main.js"></script>
+
+  <h1>Counting Crows</h1>
+
+  <p>The estimated average population of American Crows each year from 2006-2015 is placed around 28 million according to the <a href="https://pif.birdconservancy.org/population-estimates-database/">Partners in Flight Database</a>. How did researchers come about this number? 28 million is a vast number to track, and unlike people, you can’t simply take a census of the population. To complicate the situation, databases like Partners in Flight simultaneously maintain updated estimates for hundreds of north american bird species, so the goal of getting accurate assessment of bird populations becomes intractable seemingly quickly.</p>
+
+  <p>This is where citizen science becomes important – every year, increasing numbers of hobbyist birders submit millions of checklists containing observations of birds that they encountered to Ebird, which maintains a database of all of these surveys which is <a href="https://ebird.org/about/download-ebird-data-products">easily accessible to the public</a>.</p>
+
+  <p>So is the population estimation problem solved then? Not quite. Let’s revisit the case of the American Crow. What if we wanted to understand crow population trends in California and how they have fluctuated from year to year? We can quickly download all the observational data for the crow from a period of time, say between 2010 and 2019 (full years), and parse them to visualize the total count of crows submitted by users year after year as a naive approach.</p>
+
+  <div class="visualizations-container">
+    <!-- First visualization - static that shows raw counts of crows year over year -->
+    <h3 class="vis-title">Total Number of American Crows Counted in California in Ebird Checklists, 2010-2019</h3>
+    <div id="raw-counts"></div>
+  </div>
+
+  <p>We observe a pretty steep increase in crows every year - from less than 400k to more than 1.4 million. It is very unlikely that the crow population actually tripled - in reality, we can imagine all sorts of hidden variables such as an increasing number of ebird users that can produce artificial trends. So in practice, we cannot take Ebird observations at face value. Instead, we can begin by creating a reliable model for predicting the number of crows that will be encountered for a checklist given variables such as location and time. These models can then be compared each year to get an idea of how the number of birds is changing, and may even be used to then extrapolate general population estimates.</p>
+
+  <p>In truth, getting to a general population estimate is still a pretty tall order – instead, let’s explore a tangential problem – estimating the year by year trend of the population. As it happens, estimating the ratios between the population each year is a little more straightforward than getting an absolute estimate and is generally more robust, and organizations like the North American Breeding Bird Survey (BBS) report such a statistic for this reason. But before we can jump to creating a model for this situation, we have to consider the pesky hidden variables that can have an outsized impact on the data – checklist effort such as the time and focus that was placed into each survey, birds inevitably being double counted across different checklists and even within the same checklist, and even the variation of skill among surveyors – motivating the need for techniques to correct for these outside factors. Let’s explore one such correction method – subsampling – and see how the technique can help us come up with a more accurate population estimate.</p>
+
+  <h2>Spatial Subsampling</h2>
+
+  <p>One major issue that we might encounter working with Ebird data is that birders often visit key hotspots more frequently than surrounding areas. Places such as parks and more accessible terrain near towns and cities can therefore expect to see far more representation on Ebird checklists and are more likely to be associated with higher effort (i.e. longer duration) birding trips, increasing the chance of observing a particular bird more than elsewhere. The problem is that when fitting a good population model for birds, it is important to feed in covariates such as habitat encodings for each checklist. This means a strong chance that the fitted model can learn an erroneous association between the habitat and the likelihood of observing a species, when in reality that increased likelihood is due to more intense birding in that particular area.</p>
+
+  <p>What does this look like? Consider the following toy scenario - imagine a 600 by 600 unit map representing a world. In this world, there are all sorts of habitats and biomes, but highlighted on this map are the wetlands (shown by the icons). Two of these wetlands happen to be THE birding hotspots in this world - more birders go to these places more often than anywhere else and put more effort birding there. Now suppose there is a bird called the Ubiquitous bird. The ubiquitous bird exists everywhere in the world with equal probability - it is equally successful in every habitat. How will the actual positions of the Ubiquitous bird compare with where checklists are being submitted and where observations of the bird are made? This world is depicted in the visualization below – interact with the visualization by toggling the checkboxes to see the concentration of checklists with observations of the Ubiquitous bird and checklists without observations of the Ubiquitous bird, compared to actual positions of the bird. Notice how the number of detections from checklists is far higher around two specific wetlands, while the bird actually exists equally commonly everywhere. Note that it is important that we also consider the checklists in which the Ubiquitous bird was not observed, as these data points are what will later allow the model we build to learn the probability of seeing the bird (if all checklists contained detections, the model can’t learn what factors make the bird more abundant or scarcer).</p>
+
+  <div class="visualizations-container">
+    <!-- Options for Displaying Observations vs Bird Positions -->
+    <div id="choices">
+      <label><input type="checkbox" value="birds">Where Bird Lives</label><div class="checkbox"></div>
+      <label><input type="checkbox" value="detections">Checklists With Detections</label><div class="checkbox"></div>
+      <label><input type="checkbox" value="nondetections">Checklists Without Detections</label><div class="checkbox"></div>
+    </div>
+    <!-- Visualization for Observations vs Bird Positions -->
+    <div id="vis"></div>
+  </div>
+
+  <p>Let’s try to fit a simple linear regression model on these checklists - let this model receive input on the location of the checklist and its habitat, and output the probability that we will observe the ubiquitous bird given a location on the map. The output of this simple model is shown below. Notice how according to the model, the probability of seeing a ubiquitous bird is higher at all the spots corresponding to the wetlands – hover over the heatmap to see exact probability values.</p>
+
+  <div class="visualizations-container">
+    <!-- Visualization for heat map of naive model -->
+    <div id="heatmapnaive"></div>
+  </div>
+
+  <p>But we know that the Ubiquitous bird should be equally likely to be encountered everywhere. Let’s see how subsampling can help us here. The process of subsampling looks like this:</p>
+  <ol>
+    <li>Divide the map into a grid - start with an arbitrary size for each cell in this grid</li>
+    <li>For each subdivision on the map, now we want to sample one checklist that has a detection and one checklist that does not have a detection</li>
+    <li>Save the sampled checklists as the new, subsampled, dataset</li>
+  </ol>
+  <p>Before we get into what this does and how it works, try it out yourself in the visualization below - choose an arbitrary grid size, and press the “Model the subsamples” button to see the probabilities heatmap produced by a model fitted to the subsamples. Can you get the probabilities to be as even as possible across the map?</p>
+
+  <div class="subsample-row">
+    <div class="visualizations-container">
+      <!-- Visualization for Interactive Subsampling grid -->
+      <div id="subsampling-grid">
+        <input type="range" id="subsampling-slider" min="1" max="600" value="50">
+        <div id="subsampling-label">Subsampling grid size: 50</div>
+      </div>
+      <div id="subsampling"></div>
+    </div>
+    <button id="subsample-button">Model the <br> subsamples</button>
+    <div class="visualizations-container">
+      <!-- Visualization for heat map of subsampled model -->
+      <div id="heatmapsubsampled-container">
+        <div id="subsample-processing" role="status" aria-live="polite">
+          <div class="processing-spinner"></div>
+          <span>Processing subsamples...</span>
+        </div>
+        <div id="heatmapsubsampled"></div>
+      </div>
+    </div>
+  </div>
+
+  <p>What did you observe was the best subsampling grid size? In my experimentation, I found that in particular a grid size of 60 produced one of the most evenly distributed models. Why does this work? Recall that the problem with fitting a model with raw data is that in more heavily birded hotspots the checklists are more likely to contain detections of the bird because more effort was put into each survey, which motivates the model to learn the spurious correlation that any wetland will be more likely to have the ubiquitous bird. By sampling checklists, we are able to dilute the bias because every area on the grid only keeps two checklists, removing the artificial concentration produced by hotspots. With less hotspot checklists, the checklists from the less birded wetland areas become more significant to the model’s learning, and therefore helps it learn that in general, wetlands don’t necessarily have more of the ubiquitous bird. However, the method is not perfect – consider the following caveats:</p>
+  <ul>
+    <li>Subsampling dilutes bias, but doesn’t remove it completely: you may have noticed that regardless of our grid choice, wetlands were still associated with either higher or lower detection probabilities. This is because at least some hotspot checklists are still kept though the number of them are reduced.</li>
+    <li>The technique only works if unbiased data exists elsewhere: in our example, if every wetland was a hotspot, this would mean even with subsampling all of our checklists associated with wetlands would still contain a higher probability of encountering our ubiquitous bird. So subsampling would balance nothing out.</li>
+    <li>Sampling artificially raises the rate of encounter outside of the wetlands: In the process of sampling, we keep one checklist with a detection and one checklist without a detection. In areas where there is at least one of each, this forces the detection rate to 50% - even though it may be the case that before sampling there were more checklists with a detection than checklists without (which would imply a higher detection rate than 50%).</li>
+  </ul>
+  <p>You might also be wondering how a researcher might go about choosing the grid size in a real world example. Unfortunately, there is not a straightforward golden rule to produce the right subsampling parameters. Still, there are some techniques we can apply to make a good guess:</p>
+  <ul>
+    <li>Match the spatial scale of the data: checklists often contain information on the distance covered by the survey - we might reasonably choose an initial grid size that is approximately equal to the average area covered by our checklists. If our cells are much smaller than that, we could expect that our subsampling doesn’t separate checklists in a meaningful way, and if the cells were much larger, then we may run the risk of throwing away actually important spatial information.</li>
+    <li>Validate against held out data: to verify the grid size choice, we can maintain a portion of checklists that are not used in the subsampling process. We can then use this portion of held out data to see if the model we fit to the subsampled data accurately reflects this ground truth data.</li>
+  </ul>
+  <p>In practice, researchers will also often subsample across the temporal dimension to further reduce bias - this technique is called Spatio-temporal Subsampling.</p>
+
+  <h2>Putting it all together</h2>
+
+  <p>Let’s go back to our American Crow example - what will the population trends look like if we apply the subsampling technique and then fit a model to it? How will it compare to an estimate from a reliable organization, such as the North American Breeding Bird Survey (BBS)? In the following visualization, we show the following trends:</p>
+  <ul>
+    <li>The year by year ratio of the raw number of crows counted across all checklists per year from ebird, with 2010 as the baseline</li>
+    <li>The year by year ratio of the expected number of crows observed per checklist without any data corrections, with 2010 as the baseline</li>
+    <li>The year by year ratio of the expected number of crows observed per checklist after applying spatio-temporal subsampling to the raw data, with 2010 as the baseline</li>
+    <li>The year by year ratio of the <a href="https://eesc.usgs.gov/mbr/bbs2025/display_trend3.html?sp=4880&amp;spname=American%20Crow%20(%3Cem%3ECorvus%20brachyrhynchos%3C/em%3E)&amp;reg=CAL&amp;regname=California&amp;y1=1968&amp;y2=2025">BBS relative abundance index</a> (expected crows per survey route), with 2010 as the baseline. While the BBS has its own data correction and design standardization methodology, the survey’s model is a well accepted source for estimates on bird populations, and so it should be seen as most accurately representing the expected number of crows observed per checklist.</li>
+  </ul>
+  <p>In order to get the expected number of crows observed per checklist, we generally perform the following steps (very simplified):</p>
+  <ol>
+    <li>Apply Data Correction Methods, if applicable. An example is spatial subsampling. In practice, there are a whole suite of correction methods used - a workshop on such methods can be found <a href="https://strimas.com/ebp-workshop/index.html">here</a>.</li>
+    <li>Fit a Generalized Additive Model (GAM) that predicts, for a checklist, the number of crows we expect to observe</li>
+    <li>The fitted model is then used to predict a “standard checklist” - in this case, a checklist with: 60 minutes, 1 km travelled, 1 observer, and starting at 7 a.m. at the center of every 10 km grid cell that contains data, once for each year (this makes it comparable to the BBS estimate, which comes from a survey done once a year in June).</li>
+    <li>To produce the expected number per checklist for each year, the predictions are averaged across all grid cells, all equally weighted.</li>
+  </ol>
+  <p>This gives a trend that can allow us to understand how the relative abundance of crows has varied. Toggle the checkboxes in the visualization below to see how these trends stack up against each other, and hover over the datapoints to see their values. Also included is a toggle for confidence intervals for predictions made with models, as there is inherent variability in every model run.</p>
+
+  <!-- Visualization for year by year ratios of counts -->
+  <div class="visualizations-container">
+    <h3 class="vis-title">Relative Abundance of American Crows in California, 2010–2019: Raw eBird Data vs. Corrected Estimates</h3>
+    <!-- Options for Displaying the type of ratio -->
+    <div id="ratio-choices">
+      <label><input type="checkbox" value="raw-detections">Total Crows Counted (Raw eBird Data)</label><div class="checkbox"></div>
+      <label><input type="checkbox" value="divided-by-checklists">Expected Crows per Checklist (No Correction)</label><div class="checkbox"></div>
+      <label><input type="checkbox" value="divided-by-checklists-and-subsampled">Expected Crows per Checklist (Spatio-temporal Subsampling)</label><div class="checkbox"></div>
+      <label><input type="checkbox" value="bbs">BBS Relative Abundance Index</label><div class="checkbox"></div>
+      <label><input type="checkbox" id="show-ci">Show Confidence Intervals</label><div class="checkbox"></div>
+    </div>
+    <div id="ratio-trend"></div>
+  </div>
+
+  <p>The trends on their own show a divergence over time, but this alone doesn’t tell us how confident we are that there is a significant difference between the methods – after all, randomness exists in each estimate produced by the model. With the confidence intervals toggled, we see significant overlap among the three modeled trends through 2014, before they begin to diverge through 2019. We can therefore see how a naive model with no data correction can display an artificial growth in expected crow observations, while by just applying subsampling we are able to partly mitigate this false increase. As expected, our subsampled trend doesn’t quite match up with the BBS estimate either, since using just one data correction method is seldom enough to produce an accurate result, not to mention that the BBS’ underlying data generally comes from a survey separate from Ebird. However, our brief investigation into the crow population data shows us how a combination of data correction and modelling can help us begin to approach what initially seemed like the impossible task of quantifying bird populations.</p>
+</body>
+</html>
